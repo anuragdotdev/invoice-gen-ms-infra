@@ -125,7 +125,7 @@ const longDate = s => { if(!s) return ''; const d=new Date(s+'T00:00:00'); retur
 
 function calc(){
   const rows = items.map(i => ({...i, a: i.type==='deduction'
-    ? -Math.round(Math.abs(parseFloat(i.cost)||0)*100)/100
+    ? -Math.round(Math.abs((parseFloat(i.q)||0)*(parseFloat(i.r)||0))*100)/100
     : Math.round((parseFloat(i.q)||0)*(parseFloat(i.r)||0)*100)/100}));
   const sum = rows.reduce((s,r)=>s+r.a,0);
   const total = Math.round(sum);
@@ -134,18 +134,14 @@ function calc(){
 }
 
 function renderRows(){
-  $('rows').innerHTML = items.map((it,i)=>it.type==='deduction' ? `<tr>
-    <td><input data-i="${i}" data-k="d" aria-label="Deduction description" placeholder="Deduction description" value="${(it.d||'').replace(/"/g,'&quot;')}"></td>
-    <td colspan="4"><input data-i="${i}" data-k="cost" aria-label="Deduction cost in rupees" placeholder="Deduction cost (Rs.)" type="number" min="0" step="0.01" value="${it.cost||''}"></td>
-    <td class="amt" id="a${i}"></td>
-    <td><button data-del="${i}" aria-label="Remove deduction">✕</button></td></tr>` : `<tr>
-    <td><input data-i="${i}" data-k="d" value="${it.d.replace(/"/g,'&quot;')}"></td>
+  $('rows').innerHTML = items.map((it,i)=>`<tr>
+    <td><input data-i="${i}" data-k="d" ${it.type==='deduction' ? 'aria-label="Deduction description" placeholder="Deduction description"' : ''} value="${it.d.replace(/"/g,'&quot;')}"></td>
     <td><input data-i="${i}" data-k="h" value="${it.h}" size="8"></td>
     <td><input data-i="${i}" data-k="q" value="${it.q}" inputmode="decimal" size="9"></td>
     <td><input data-i="${i}" data-k="r" value="${it.r}" inputmode="decimal" size="6"></td>
     <td><input data-i="${i}" data-k="u" value="${it.u}" size="5"></td>
     <td class="amt" id="a${i}"></td>
-    <td><button data-del="${i}" aria-label="Remove item">✕</button></td></tr>`).join('');
+    <td><button data-del="${i}" aria-label="Remove ${it.type==='deduction' ? 'deduction' : 'item'}">✕</button></td></tr>`).join('');
   update();
 }
 function update(){
@@ -164,7 +160,7 @@ $('rows').addEventListener('click', e=>{
   items.splice(+i,1); renderRows();
 });
 $('add').onclick = ()=>{ items.push({d:'',h:'',q:'',r:'',u:'ton'}); renderRows(); };
-$('add-deduction').onclick = ()=>{ items.push({type:'deduction',d:'',cost:''}); renderRows(); };
+$('add-deduction').onclick = ()=>{ items.push({type:'deduction',d:'',h:'',q:'',r:'',u:'ton'}); renderRows(); };
 
 // defaults (per-browser convenience only)
 function save(){
@@ -176,7 +172,11 @@ function save(){
 function load(){
   try{
     const o = JSON.parse(localStorage.getItem('invdefaults')||'null');
-    if(o){ FIELDS.forEach(f=>{ if(o[f]!==undefined) $(f).value=o[f]; }); if(o.items) items=o.items; }
+    if(o){
+      FIELDS.forEach(f=>{ if(o[f]!==undefined) $(f).value=o[f]; });
+      if(o.items) items=o.items.map(it=>it.type==='deduction' && it.cost!==undefined && it.q===undefined
+        ? {...it,q:'1',r:String(it.cost),u:it.u||'ton'} : it);
+    }
   }catch(e){}
 }
 $('save').onclick = ()=>{ save(); $('save').textContent='Saved ✓'; setTimeout(()=>$('save').textContent='Save as defaults',1500); };
@@ -238,12 +238,10 @@ function makePDF(){
     norm(9); T(i+1,xs[0]+cols[0]/2,yy,{align:'center'});
     bold(9.5); T(r.type==='deduction' ? 'Deduction: '+r.d : r.d,xs[1]+2,yy);
     norm(9);
-    if(r.type!=='deduction'){
-      T(r.h,xs[2]+cols[2]/2,yy,{align:'center'});
-      T(r.q?String(r.q):'',xs[4]-2,yy,{align:'right'});
-      T(r.r?String(r.r):'',xs[5]-2,yy,{align:'right'});
-      T(r.u,xs[5]+cols[5]/2,yy,{align:'center'});
-    }
+    T(r.h,xs[2]+cols[2]/2,yy,{align:'center'});
+    T(r.q?String(r.q):'',xs[4]-2,yy,{align:'right'});
+    T(r.r?String(r.r):'',xs[5]-2,yy,{align:'right'});
+    T(r.u,xs[5]+cols[5]/2,yy,{align:'center'});
     T(inr(r.a),R-2,yy,{align:'right'});
   });
   const by=y+10+bodyH;
