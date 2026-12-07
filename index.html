@@ -232,13 +232,26 @@ function makePDF(){
   d.rect(L,y,W,10);
   bold(8.5);
   heads.forEach((h,i)=>{ T(h, xs[i]+cols[i]/2, y+4.5, {align:'center'}); });
-  const bodyH = Math.max(62, c.rows.length*10+8);
+  const regular = c.rows.filter(r=>r.type!=='deduction');
+  const deductions = c.rows.filter(r=>r.type==='deduction');
+  const pdfRows = regular.concat(deductions);
+  const bodyH = Math.max(62, pdfRows.length*10+8+(deductions.length ? 10 : 0));
   d.rect(L,y+10,W,bodyH);
   for(let i=1;i<cols.length;i++) d.line(xs[i],y,xs[i],y+10+bodyH+16);
-  c.rows.forEach((r,i)=>{
-    const yy=y+10+8+i*10;
-    norm(9); T(i+1,xs[0]+cols[0]/2,yy,{align:'center'});
-    bold(9.5); T(r.type==='deduction' ? 'Deduction: '+r.d : r.d,xs[1]+2,yy);
+  if(deductions.length){
+    const sectionY=y+10+regular.length*10;
+    d.setFillColor(240,243,248);
+    d.rect(L,sectionY,W,10,'F');
+    d.line(L,sectionY,R,sectionY);
+    d.line(L,sectionY+10,R,sectionY+10);
+    d.line(L,sectionY,L,sectionY+10);
+    d.line(R,sectionY,R,sectionY+10);
+    bold(9); T('Deduction',L+3,sectionY+7);
+  }
+  pdfRows.forEach((r,i)=>{
+    const yy=y+10+8+i*10+(i>=regular.length && deductions.length ? 10 : 0);
+    norm(9); T(i<regular.length ? i+1 : i-regular.length+1,xs[0]+cols[0]/2,yy,{align:'center'});
+    bold(9.5); T(r.d,xs[1]+2,yy);
     norm(9);
     T(r.h,xs[2]+cols[2]/2,yy,{align:'center'});
     T(r.q?String(r.q):'',xs[4]-2,yy,{align:'right'});
