@@ -36,6 +36,9 @@ button.p{background:var(--ac);color:var(--acx);border-color:var(--ac);font-weigh
 .big{font-size:20px;font-weight:700}
 .words{color:var(--mut);font-size:13px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.toggle{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--tx);margin:0;cursor:pointer}
+.toggle input{width:auto;margin:0;accent-color:var(--ac)}
+input:disabled{opacity:.5}
 </style>
 </head>
 <body>
@@ -45,6 +48,7 @@ button.p{background:var(--ac);color:var(--acx);border-color:var(--ac);font-weigh
 <section>
 <h2>Invoice details</h2>
 <div class="g">
+<div class="wide"><label class="toggle"><input id="billperiod" type="checkbox" checked> Show bill period (Bill from / Bill to)</label></div>
 <div><label>Bill from</label><input id="from" type="date"></div>
 <div><label>Bill to</label><input id="to" type="date"></div>
 <div><label>Invoice no.</label><input id="no" value="PZN/02"></div>
@@ -85,6 +89,9 @@ button.p{background:var(--ac);color:var(--acx);border-color:var(--ac);font-weigh
 </div>
 <div class="bar"><button id="add">+ Add item</button><button id="add-deduction">+ Add deduction</button></div>
 <div class="tot">
+<div id="subtotal"></div>
+<div id="cgst"></div>
+<div id="sgst"></div>
 <div class="words" id="ro"></div>
 <div class="big" id="total"></div>
 <div class="words" id="words"></div>
@@ -127,14 +134,18 @@ function words(n){
 const fmtDate = s => { if(!s) return ''; const [y,m,d]=s.split('-'); return `${d}/${m}/${y.slice(2)}`; };
 const longDate = s => { if(!s) return ''; const d=new Date(s+'T00:00:00'); return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}).replace(/ /g,'-'); };
 
+const GST_RATE = 9; // percent, applied separately as CGST and SGST
 function calc(){
   const rows = items.map(i => ({...i, a: i.type==='deduction'
     ? -Math.round(Math.abs((parseFloat(i.q)||0)*(parseFloat(i.r)||0))*100)/100
     : Math.round((parseFloat(i.q)||0)*(parseFloat(i.r)||0)*100)/100}));
-  const sum = rows.reduce((s,r)=>s+r.a,0);
-  const total = Math.round(sum);
-  const ro = Math.round((total-sum)*100)/100;
-  return {rows,sum,total,ro};
+  const sum = Math.round(rows.reduce((s,r)=>s+r.a,0)*100)/100;
+  const cgst = Math.round(sum*GST_RATE)/100;
+  const sgst = Math.round(sum*GST_RATE)/100;
+  const gross = sum+cgst+sgst;
+  const total = Math.round(gross);
+  const ro = Math.round((total-gross)*100)/100;
+  return {rows,sum,cgst,sgst,total,ro};
 }
 
 const escapeAttr = value => String(value??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
@@ -156,8 +167,11 @@ function renderRows(){
 function update(){
   const c = calc();
   c.rows.forEach((r,i)=>{ const e=$('a'+i); if(e) e.textContent = inr(r.a); });
+  $('subtotal').textContent = 'Total: Rs. ' + inr(c.sum);
+  $('cgst').textContent = `CGST @ ${GST_RATE}%: Rs. ` + inr(c.cgst);
+  $('sgst').textContent = `SGST @ ${GST_RATE}%: Rs. ` + inr(c.sgst);
   $('ro').textContent = c.ro ? `Round off (${c.ro<0?'-':'+'}) ${inr(Math.abs(c.ro))}` : '';
-  $('total').textContent = 'Total: Rs. ' + inr(c.total).replace(/\.00$/,'');
+  $('total').textContent = 'Grand Total: Rs. ' + inr(c.total).replace(/\.00$/,'');
   $('words').textContent = 'INR ' + words(c.total) + ' Only';
 }
 $('rows').addEventListener('input', e=>{
@@ -174,7 +188,7 @@ $('add-deduction').onclick = ()=>{ items.push({type:'deduction',d:'',h:'',q:'',r
 // defaults (per-browser convenience only)
 function save(){
   try{
-    const o = {items}; FIELDS.forEach(f=>o[f]=$(f).value);
+    const o = {items, billperiod:$('billperiod').checked}; FIELDS.forEach(f=>o[f]=$(f).value);
     localStorage.setItem('invdefaults', JSON.stringify(o));
   }catch(e){}
 }
@@ -183,6 +197,7 @@ function load(){
     const o = JSON.parse(localStorage.getItem('invdefaults')||'null');
     if(o){
       FIELDS.forEach(f=>{ if(o[f]!==undefined) $(f).value=o[f]; });
+      if(o.billperiod!==undefined) $('billperiod').checked=o.billperiod;
       if(o.items) items=o.items.map(it=>it.type==='deduction' && it.cost!==undefined && it.q===undefined
         ? {...it,q:'1',r:String(it.cost),u:it.u||'ton'} : it);
     }
@@ -203,7 +218,7 @@ function makePDF(){
 
   bold(15); T('Tax Invoice', 105, 16, {align:'center'});
   norm(9);
-  bold(9.5); T(`( Bill From : ${fmtDate(v('from'))} to ${fmtDate(v('to'))} )`, 105, 22, {align:'center'});
+  if($('billperiod').checked){ bold(9.5); T(`( Bill From : ${fmtDate(v('from'))} to ${fmtDate(v('to'))} )`, 105, 22, {align:'center'}); }
 
   // header block
   let y=27;
@@ -257,7 +272,14 @@ function makePDF(){
   const rowsHeight = rowLayouts.reduce((sum,row)=>sum+row.height,0);
   const bodyH = Math.max(62,rowsHeight+8+(deductions.length ? 10 : 0));
   d.rect(L,y+10,W,bodyH);
-  for(let i=1;i<cols.length;i++) d.line(xs[i],y,xs[i],y+10+bodyH+16);
+  const taxLines = [
+    ['Total', '', '', inr(c.sum), true],
+    ['CGST', String(GST_RATE), '%', inr(c.cgst)],
+    ['SGST', String(GST_RATE), '%', inr(c.sgst)]
+  ];
+  if(c.ro) taxLines.push([`Round off ( ${c.ro<0?'-':'+'} )`, '', '', inr(Math.abs(c.ro))]);
+  const taxH = taxLines.length*5.5+3;
+  for(let i=1;i<cols.length;i++) d.line(xs[i],y,xs[i],y+10+bodyH+taxH+12);
   let rowY=y+10;
   pdfRows.forEach((r,i)=>{
     if(i===regular.length && deductions.length){
@@ -285,12 +307,23 @@ function makePDF(){
     rowY+=layout.height;
   });
   const by=y+10+bodyH;
-  if(c.ro){ norm(8.5); d.setFont('helvetica','italic'); T(`Round off ( ${c.ro<0?'-':'+'} )`,xs[1]+2,by+5); d.setFont('helvetica','normal'); T(inr(Math.abs(c.ro)),R-2,by+5,{align:'right'}); }
-  d.rect(L,by,W,16);
-  bold(10); T('Total',xs[5]-4,by+12,{align:'right'}); T('Rs. '+inr(c.total).replace(/\.00$/,''),R-2,by+12,{align:'right'});
+  d.rect(L,by,W,taxH);
+  taxLines.forEach(([label,rate,per,amt,isBold],i)=>{
+    const ty=by+5+i*5.5;
+    if(isBold) bold(9); else { norm(9); d.setFont('helvetica','italic'); }
+    T(label,xs[2]-2,ty,{align:'right'});
+    norm(9);
+    if(rate) T(rate,xs[5]-2,ty,{align:'right'});
+    if(per) T(per,xs[5]+cols[5]/2,ty,{align:'center'});
+    if(isBold) bold(9);
+    T(amt,R-2,ty,{align:'right'});
+  });
+  const gy=by+taxH;
+  d.rect(L,gy,W,12);
+  bold(10); T('Grand Total',xs[2]-2,gy+8,{align:'right'}); T('Rs. '+inr(c.total).replace(/\.00$/,''),R-2,gy+8,{align:'right'});
 
   // amount in words
-  let y2=by+16;
+  let y2=gy+12;
   d.rect(L,y2,W,16);
   norm(8.5); T('Amount Chargeable (in words)',L+3,y2+5); T('E. & O.E',R-3,y2+5,{align:'right'});
   bold(10); T('INR '+words(c.total)+' Only',L+3,y2+11);
@@ -323,6 +356,9 @@ load();
   $('date').value = iso(new Date(t.getFullYear(), t.getMonth(), 1));
 })();
 FIELDS.forEach(f=>$(f).addEventListener('change',()=>{}));
+function syncBillPeriod(){ const on=$('billperiod').checked; $('from').disabled=!on; $('to').disabled=!on; }
+$('billperiod').addEventListener('change',syncBillPeriod);
+syncBillPeriod();
 renderRows();
 </script>
 </body>
