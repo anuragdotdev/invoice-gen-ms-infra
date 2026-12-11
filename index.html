@@ -51,7 +51,7 @@ input:disabled{opacity:.5}
 <div class="wide"><label class="toggle"><input id="billperiod" type="checkbox" checked> Show bill period (Bill from / Bill to)</label></div>
 <div><label>Bill from</label><input id="from" type="date"></div>
 <div><label>Bill to</label><input id="to" type="date"></div>
-<div><label>Invoice no.</label><input id="no" value="PZN/02"></div>
+<div><label>Tax invoice no.</label><input id="no" value="PZN/02"></div>
 <div><label>Invoice date</label><input id="date" type="date"></div>
 <div><label>Mode / terms of payment</label><input id="terms"></div>
 <div><label>Other reference(s)</label><input id="ref"></div>
@@ -228,7 +228,7 @@ function makePDF(){
   d.splitTextToSize(v('saddr'),98).forEach((ln,i)=>T(ln,L+3,y+12+i*4.5));
   bold(9); T('GST : '+v('sgst'),L+3,y+40);
   const cells = [
-    ['Pre Invoice No.',v('no'),'Dated',longDate(v('date'))],
+    ['Tax Invoice No.',v('no'),'Dated',longDate(v('date'))],
     ['Mode/Terms of Payment',v('terms'),'Other Reference(s)',v('ref')],
     ["Buyer's Order No.",v('ord'),'Destination',v('dest')]
   ];
